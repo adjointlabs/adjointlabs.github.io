@@ -23,12 +23,20 @@ export function SidecarPage() {
             Round-trip code ↔ architecture visualization.
           </p>
 
-          <Link
-            to="/sidecar/playground"
-            className="inline-flex items-center gap-2 px-5 py-2.5 mb-8 rounded-md bg-[--color-accent] text-white font-medium hover:opacity-90 transition-opacity"
-          >
-            Try the playground — Lean proofs as diagrams →
-          </Link>
+          <div className="flex flex-wrap gap-3 mb-8">
+            <Link
+              to="/sidecar/playground"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-[--color-accent] text-white font-medium hover:opacity-90 transition-opacity"
+            >
+              Try the playground — Lean proofs as diagrams →
+            </Link>
+            <Link
+              to="/sidecar/playground?lang=python"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md border border-[--color-accent] text-[--color-accent] font-medium hover:bg-[--color-accent] hover:text-white transition-colors"
+            >
+              Python, fully two-way →
+            </Link>
+          </div>
 
           <div className="prose prose-lg text-[--color-text-secondary] space-y-6">
             <p>
@@ -86,23 +94,28 @@ export function SidecarPage() {
             </p>
 
             <h2 className="text-2xl font-semibold text-[--color-text-primary] mt-12 mb-4">
-              Next to it: Python, and the editor itself
+              Next to it: Python, fully bidirectional
             </h2>
             <p>
-              In the VS Code extension (where Sidecar is being built), the same
-              machinery runs a fully bidirectional Python lens: statements and
-              expressions as nested boxes, with a verbatim fallback tier so that
-              effectively all real-world Python translates and round-trips. The
-              diagrams themselves are plain{' '}
+              The same machinery runs a fully bidirectional{' '}
+              <Link to="/sidecar/playground?lang=python" className="text-[--color-accent] hover:underline">Python lens</Link>,
+              in the browser: statements chain left to right, expressions nest as
+              compact operator and value nodes inside them, and a verbatim fallback
+              tier means effectively all real-world Python translates and
+              round-trips. Here the lens runs in both directions in full: every
+              translatable canvas edit — rename, delete, palette insert — writes
+              straight back
+              into the <code className="bg-[--color-surface] px-1 rounded">.py</code> source, comments and formatting preserved.
+              The diagrams themselves are plain{' '}
               <Link to="/dots" className="text-[--color-accent] hover:underline">DOTS</Link>{' '}
               text: every derived graph is an ordinary file you can read, diff, and
               edit in the <Link to="/dots/playground" className="text-[--color-accent] hover:underline">DOTS playground</Link>.
             </p>
             <p className="text-base text-[--color-text-muted]">
-              Status: Lean runs in the browser playground above and in the extension;
-              Python lives in the extension. More languages follow the same recipe:
-              a domain that teaches the editor what the boxes mean, and a lens that
-              keeps text and diagram honest.
+              Status: Lean and Python both run in the browser playground above and
+              in the VS Code extension (where Sidecar is being built). More
+              languages follow the same recipe: a domain that teaches the editor
+              what the boxes mean, and a lens that keeps text and diagram honest.
             </p>
           </div>
         </div>
