@@ -5,6 +5,7 @@ import { DotsPlayground } from './pages/DotsPlayground';
 import { SidecarPage } from './pages/SidecarPage';
 import { SidecarPlayground } from './pages/SidecarPlayground';
 import { PythonPlayground } from './pages/PythonPlayground';
+import { RiemannExplorer } from './pages/RiemannExplorer';
 import { ScrollToTop } from './components/ScrollToTop';
 
 // One playground URL, two languages: ?lang=python switches the Lean
@@ -24,6 +25,7 @@ function App() {
         <Route path="/dots/playground" element={<DotsPlayground />} />
         <Route path="/sidecar" element={<SidecarPage />} />
         <Route path="/sidecar/playground" element={<SidecarPlaygroundRoute />} />
+        <Route path="/riemann" element={<RiemannExplorer />} />
       </Routes>
     </BrowserRouter>
   );
