@@ -36,6 +36,12 @@ export function SidecarPage() {
             >
               Python, fully two-way →
             </Link>
+            <Link
+              to="/riemann"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md border border-[--color-accent] text-[--color-accent] font-medium hover:bg-[--color-accent] hover:text-white transition-colors"
+            >
+              The Riemann Hypothesis, as one graph →
+            </Link>
           </div>
 
           <div className="prose prose-lg text-[--color-text-secondary] space-y-6">
@@ -91,6 +97,13 @@ export function SidecarPage() {
               survives all 4,000+ files of Mathlib without a crash. An optional
               elaboration pass feeds back what the tactics <em>really</em> used,
               silent <code className="bg-[--color-surface] px-1 rounded">omega</code> premises included, so every wire is exact.
+            </p>
+            <p>
+              To see it at scale: the complete Lean formalization of the{' '}
+              <Link to="/riemann" className="text-[--color-accent] hover:underline">Riemann Hypothesis</Link>{' '}
+              — around 14000 theorems, lemmas and definitions across
+              800+ files — is published here as a single explorable proof graph,
+              with the Lean source one click from every box.
             </p>
 
             <h2 className="text-2xl font-semibold text-[--color-text-primary] mt-12 mb-4">
