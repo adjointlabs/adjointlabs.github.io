@@ -23,9 +23,8 @@ const SRC_BASE = `https://raw.githubusercontent.com/${RH_REPO}/${RH_COMMIT}/src/
 const DOTS_URL = '/riemann/riemann-hypothesis.dots.gz';
 
 /** Download the precompiled proof graph, reporting progress; tolerates the
- * server transparently decompressing (gzip magic sniff). Progress reports a
- * message plus a 0..1 fraction when one is known (null = indeterminate). */
-async function fetchDots(onProgress: (msg: string, frac: number | null) => void): Promise<string> {
+ * server transparently decompressing (gzip magic sniff). */
+async function fetchDots(onProgress: (msg: string) => void): Promise<string> {
   const res = await fetch(DOTS_URL);
   if (!res.ok || !res.body) throw new Error(`could not fetch the proof graph (${res.status})`);
   const total = Number(res.headers.get('content-length')) || 0;
@@ -37,10 +36,9 @@ async function fetchDots(onProgress: (msg: string, frac: number | null) => void)
         const mb = (got / 1e6).toFixed(1);
         // When the server transparently inflates the gzip, counted bytes are
         // decompressed and overshoot the compressed content-length: drop the
-        // then-meaningless denominator (and the fraction with it).
-        const known = total > 0 && got <= total;
-        const outOf = known ? ` / ${(total / 1e6).toFixed(1)}` : '';
-        onProgress(`downloading the proof graph… ${mb}${outOf} MB`, known ? got / total : null);
+        // then-meaningless denominator.
+        const outOf = total > 0 && got <= total ? ` / ${(total / 1e6).toFixed(1)}` : '';
+        onProgress(`downloading the proof graph… ${mb}${outOf} MB`);
         ctrl.enqueue(chunk);
       },
     }),
@@ -54,7 +52,7 @@ async function fetchDots(onProgress: (msg: string, frac: number | null) => void)
       buf.byteLength >= 8
         ? new DataView(buf.buffer, buf.byteOffset + buf.byteLength - 4, 4).getUint32(0, true)
         : 0;
-    onProgress('decompressing…', expected > 0 ? 0 : null);
+    onProgress('decompressing…');
     const plain = new Blob([buf as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'));
     const reader = plain.getReader();
     const chunks: Uint8Array[] = [];
@@ -65,12 +63,11 @@ async function fetchDots(onProgress: (msg: string, frac: number | null) => void)
       if (done) break;
       chunks.push(value);
       out += value.byteLength;
-      const known = expected > 0 && out <= expected;
-      const pct = known ? Math.round((out / expected) * 100) : -1;
-      if (!known || pct !== lastPct) {
+      const pct = expected > 0 && out <= expected ? Math.round((out / expected) * 100) : -1;
+      if (pct !== lastPct) {
         lastPct = pct;
-        const outOf = known ? ` / ${(expected / 1e6).toFixed(0)}` : '';
-        onProgress(`decompressing… ${(out / 1e6).toFixed(0)}${outOf} MB`, known ? out / expected : null);
+        const outOf = pct >= 0 ? ` / ${(expected / 1e6).toFixed(0)}` : '';
+        onProgress(`decompressing… ${(out / 1e6).toFixed(0)}${outOf} MB`);
       }
     }
     const all = new Uint8Array(out);
@@ -80,7 +77,7 @@ async function fetchDots(onProgress: (msg: string, frac: number | null) => void)
       off += c.byteLength;
     }
     // Decoding 93 MB blocks for a moment too — show it, past a real paint.
-    onProgress('decoding…', 1);
+    onProgress('decoding…');
     await afterPaint();
     return new TextDecoder().decode(all);
   }
@@ -93,18 +90,6 @@ async function fetchDots(onProgress: (msg: string, frac: number | null) => void)
 async function afterPaint(): Promise<void> {
   await new Promise((r) => setTimeout(r));
   await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-}
-
-/** Thin determinate progress bar (frac in [0, 1]). */
-function ProgressBar({ frac, className = '' }: { frac: number; className?: string }) {
-  return (
-    <div className={`h-1.5 rounded-full bg-[--color-border] overflow-hidden ${className}`}>
-      <div
-        className="h-full bg-[--color-accent] transition-[width] duration-150"
-        style={{ width: `${Math.min(100, Math.round(frac * 100))}%` }}
-      />
-    </div>
-  );
 }
 
 /** A draggable pane-width handle: drag resizes, double-click collapses (and
@@ -177,12 +162,10 @@ function Splitter({ pane, side }: { pane: ReturnType<typeof usePaneWidth>; side:
 function HelpOverlay({
   onClose,
   status,
-  progress,
   ready,
 }: {
   onClose: () => void;
   status: string;
-  progress: number | null;
   ready: boolean;
 }) {
   return (
@@ -285,7 +268,6 @@ function HelpOverlay({
               style={{ borderTopColor: 'var(--color-accent)' }}
             />
             <span className="flex-shrink-0">{status}</span>
-            {progress !== null && <ProgressBar frac={progress} className="flex-1 min-w-16" />}
           </div>
         )}
       </div>
@@ -306,8 +288,6 @@ export function RiemannExplorer() {
   const filesRef = useRef(new Map<string, string | null>()); // null = known miss
 
   const [status, setStatus] = useState('loading the editor…');
-  // Download progress, 0..1; null = no determinate fraction right now.
-  const [progress, setProgress] = useState<number | null>(null);
   const [ready, setReady] = useState(false);
   const [srcFile, setSrcFile] = useState<{ path: string; text: string } | null>(null);
   const [srcLine, setSrcLine] = useState<number | null>(null);
@@ -432,10 +412,8 @@ export function RiemannExplorer() {
         viewRef.current = view;
 
         if (docTextRef.current === null) {
-          docTextRef.current = await fetchDots((m, f) => {
-            if (disposed) return;
-            setStatus(m);
-            setProgress(f);
+          docTextRef.current = await fetchDots((m) => {
+            if (!disposed) setStatus(m);
           });
         }
         if (disposed) return;
@@ -443,7 +421,6 @@ export function RiemannExplorer() {
         // One synchronous parse: the tab freezes until it returns, so say so —
         // clicks made meanwhile (e.g. closing the guide) land right after.
         setStatus(`building the graph…`);
-        setProgress(null);
         // Yield across a real paint: a bare setTimeout(0) can fire BEFORE the
         // browser paints (Firefox did — the stale 'decompressing… 93 / 93 MB'
         // stayed on screen through the whole freeze).
@@ -622,7 +599,7 @@ export function RiemannExplorer() {
                 <span className="text-sm text-[--color-text-secondary]" role="status">
                   {status}
                 </span>
-                {progress !== null && <ProgressBar frac={progress} className="w-64" />}
+                {/* spinner only — the status text carries the numbers */}
                 <span className="text-xs text-[--color-text-muted] max-w-sm">
                   The first load may take a minute.
                 </span>
@@ -631,7 +608,7 @@ export function RiemannExplorer() {
           )}
         </div>
 
-        {helpOpen && <HelpOverlay onClose={closeHelp} status={status} progress={progress} ready={ready} />}
+        {helpOpen && <HelpOverlay onClose={closeHelp} status={status} ready={ready} />}
       </div>
 
       {/* Status bar */}
