@@ -23,8 +23,9 @@ const SRC_BASE = `https://raw.githubusercontent.com/${RH_REPO}/${RH_COMMIT}/src/
 const DOTS_URL = '/riemann/riemann-hypothesis.dots.gz';
 
 /** Download the precompiled proof graph, reporting progress; tolerates the
- * server transparently decompressing (gzip magic sniff). */
-async function fetchDots(onProgress: (msg: string) => void): Promise<string> {
+ * server transparently decompressing (gzip magic sniff). Progress reports a
+ * message plus a 0..1 fraction when one is known (null = indeterminate). */
+async function fetchDots(onProgress: (msg: string, frac: number | null) => void): Promise<string> {
   const res = await fetch(DOTS_URL);
   if (!res.ok || !res.body) throw new Error(`could not fetch the proof graph (${res.status})`);
   const total = Number(res.headers.get('content-length')) || 0;
@@ -36,20 +37,33 @@ async function fetchDots(onProgress: (msg: string) => void): Promise<string> {
         const mb = (got / 1e6).toFixed(1);
         // When the server transparently inflates the gzip, counted bytes are
         // decompressed and overshoot the compressed content-length: drop the
-        // then-meaningless denominator.
-        const outOf = total && got <= total ? ` / ${(total / 1e6).toFixed(1)}` : '';
-        onProgress(`downloading the proof graph… ${mb}${outOf} MB`);
+        // then-meaningless denominator (and the fraction with it).
+        const known = total > 0 && got <= total;
+        const outOf = known ? ` / ${(total / 1e6).toFixed(1)}` : '';
+        onProgress(`downloading the proof graph… ${mb}${outOf} MB`, known ? got / total : null);
         ctrl.enqueue(chunk);
       },
     }),
   );
   const buf = new Uint8Array(await new Response(counted).arrayBuffer());
   if (buf[0] === 0x1f && buf[1] === 0x8b) {
-    onProgress('decompressing…');
+    onProgress('decompressing…', null);
     const plain = new Blob([buf as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'));
     return await new Response(plain).text();
   }
   return new TextDecoder().decode(buf);
+}
+
+/** Thin determinate progress bar (frac in [0, 1]). */
+function ProgressBar({ frac, className = '' }: { frac: number; className?: string }) {
+  return (
+    <div className={`h-1.5 rounded-full bg-[--color-border] overflow-hidden ${className}`}>
+      <div
+        className="h-full bg-[--color-accent] transition-[width] duration-150"
+        style={{ width: `${Math.min(100, Math.round(frac * 100))}%` }}
+      />
+    </div>
+  );
 }
 
 /** A draggable pane-width handle: drag resizes, double-click collapses (and
@@ -115,7 +129,21 @@ function Splitter({ pane, side }: { pane: ReturnType<typeof usePaneWidth>; side:
 }
 
 /** The "how to read this" panel, auto-shown on the first visit. */
-function HelpOverlay({ onClose }: { onClose: () => void }) {
+/** The "how to read this" panel, auto-shown on the first visit. While the
+ * graph is still loading it mirrors the live status at its foot — the heavy
+ * build step deliberately waits for this panel to close, and that must be
+ * visible right here, not only in the status bar behind it. */
+function HelpOverlay({
+  onClose,
+  status,
+  progress,
+  ready,
+}: {
+  onClose: () => void;
+  status: string;
+  progress: number | null;
+  ready: boolean;
+}) {
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center p-6" role="dialog" aria-label="About this explorer">
       <button type="button" aria-label="Close help" onClick={onClose} className="absolute inset-0 bg-black/40 cursor-default" />
@@ -207,6 +235,18 @@ function HelpOverlay({ onClose }: { onClose: () => void }) {
           <code className="text-[11px]">sidecar</code> and is served precomputed. Nothing is re-elaborated in
           your browser.
         </p>
+
+        {!ready && (
+          <div className="mt-4 pt-3 border-t border-[--color-border] flex items-center gap-3 text-xs text-[--color-text-muted]">
+            <div
+              aria-hidden
+              className="w-3.5 h-3.5 flex-shrink-0 rounded-full border-2 border-[--color-border] animate-spin"
+              style={{ borderTopColor: 'var(--color-accent)' }}
+            />
+            <span className="flex-shrink-0">{status}</span>
+            {progress !== null && <ProgressBar frac={progress} className="flex-1 min-w-16" />}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -225,6 +265,8 @@ export function RiemannExplorer() {
   const filesRef = useRef(new Map<string, string | null>()); // null = known miss
 
   const [status, setStatus] = useState('loading the editor…');
+  // Download progress, 0..1; null = no determinate fraction right now.
+  const [progress, setProgress] = useState<number | null>(null);
   const [ready, setReady] = useState(false);
   const [srcFile, setSrcFile] = useState<{ path: string; text: string } | null>(null);
   const [srcLine, setSrcLine] = useState<number | null>(null);
@@ -367,18 +409,22 @@ export function RiemannExplorer() {
         viewRef.current = view;
 
         if (docTextRef.current === null) {
-          docTextRef.current = await fetchDots((m) => {
-            if (!disposed) setStatus(m);
+          docTextRef.current = await fetchDots((m, f) => {
+            if (disposed) return;
+            setStatus(m);
+            setProgress(f);
           });
         }
         if (disposed) return;
         if (helpOpenRef.current) {
           setStatus('downloaded — the graph builds once the guide is closed');
+          setProgress(1);
           await whenHelpClosed();
         }
         if (disposed) return;
         const t0 = performance.now();
         setStatus(`parsing ${(docTextRef.current.length / 1e6).toFixed(0)} MB of DOTS…`);
+        setProgress(null);
         await new Promise((r) => setTimeout(r)); // let the status paint
         if (disposed) return;
         view.editor.loadText(docTextRef.current, versionRef.current);
@@ -540,6 +586,7 @@ export function RiemannExplorer() {
                 <span className="text-sm text-[--color-text-secondary]" role="status">
                   {status}
                 </span>
+                {progress !== null && <ProgressBar frac={progress} className="w-64" />}
                 <span className="text-xs text-[--color-text-muted] max-w-sm">
                   The whole proof graph ships precomputed (~13 MB compressed, 93 MB of DOTS) — the first
                   load takes a little while.
@@ -549,7 +596,7 @@ export function RiemannExplorer() {
           )}
         </div>
 
-        {helpOpen && <HelpOverlay onClose={closeHelp} />}
+        {helpOpen && <HelpOverlay onClose={closeHelp} status={status} progress={progress} ready={ready} />}
       </div>
 
       {/* Status bar */}
