@@ -631,7 +631,7 @@ export function RiemannExplorer() {
                   />
                 </div>
                 <span className="text-xs text-[--color-text-muted] max-w-sm">
-                  Loading the proof graph derived from 480,000 lines of Lean.
+                  Loading proof graph of 480,000 lines of Lean.
                 </span>
               </div>
             </div>
