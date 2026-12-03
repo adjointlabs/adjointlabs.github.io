@@ -164,9 +164,9 @@ function HelpOverlay({ onClose }: { onClose: () => void }) {
             development: zoom in and the same picture keeps resolving, down to individual proof steps.
           </li>
           <li>
-            One exception: the <strong>Statements</strong> box only displays the official forms of the claims —
-            the <code className="text-xs">Prop</code> definitions the final theorems assert, so you can read
-            exactly what is proven. Nothing inside it feeds the proof.
+            The <strong>Statements</strong> box reflects how the project is written: it holds the official forms
+            of the claims — the <code className="text-xs">Prop</code> definitions the final theorems assert — so
+            you can read exactly what is proven. Nothing inside it feeds the proof; it is there for display.
           </li>
         </ul>
 
