@@ -174,7 +174,7 @@ function HelpOverlay({ onClose }: { onClose: () => void }) {
             line; &ldquo;Go to source&rdquo; on the right-click menu (or Ctrl/Cmd+double-click) does the same.
           </li>
           <li>
-            The <strong>file browser</strong> on the left mirrors the module tree — click an entry to jump to that
+            The <strong>file browser</strong> on the left mirrors the module tree: click an entry to jump to that
             part of the graph; your canvas selection highlights back into the tree.
           </li>
           <li><strong>Hover</strong> a box for its untruncated statement and doc comment.</li>
@@ -224,6 +224,24 @@ export function RiemannExplorer() {
   const [srcFile, setSrcFile] = useState<{ path: string; text: string } | null>(null);
   const [srcLine, setSrcLine] = useState<number | null>(null);
   const [helpOpen, setHelpOpen] = useState(() => localStorage.getItem('riemann-help-seen') !== '1');
+  // The 93 MB parse is one synchronous call that freezes the page (no click
+  // lands, including the guide's close button). While the guide is open only
+  // the async download runs; the parse waits here for the close.
+  const helpOpenRef = useRef(helpOpen);
+  const helpClosedWaitersRef = useRef<(() => void)[]>([]);
+  useEffect(() => {
+    helpOpenRef.current = helpOpen;
+    if (!helpOpen) {
+      for (const wake of helpClosedWaitersRef.current.splice(0)) wake();
+    }
+  }, [helpOpen]);
+  const whenHelpClosed = useCallback(
+    () =>
+      helpOpenRef.current
+        ? new Promise<void>((resolve) => helpClosedWaitersRef.current.push(resolve))
+        : Promise.resolve(),
+    [],
+  );
 
   const explorerPane = usePaneWidth(240, 150, 480);
   const sourcePane = usePaneWidth(440, 240, 900);
@@ -349,6 +367,11 @@ export function RiemannExplorer() {
           });
         }
         if (disposed) return;
+        if (helpOpenRef.current) {
+          setStatus('downloaded — the graph builds once the guide is closed');
+          await whenHelpClosed();
+        }
+        if (disposed) return;
         const t0 = performance.now();
         setStatus(`parsing ${(docTextRef.current.length / 1e6).toFixed(0)} MB of DOTS…`);
         await new Promise((r) => setTimeout(r)); // let the status paint
@@ -367,7 +390,7 @@ export function RiemannExplorer() {
       viewRef.current?.dispose();
       viewRef.current = null;
     };
-  }, [theme, locate, showSource, followSelection]);
+  }, [theme, locate, showSource, followSelection, whenHelpClosed]);
 
   // Scroll the source pane to the located line once the file is rendered.
   useEffect(() => {
