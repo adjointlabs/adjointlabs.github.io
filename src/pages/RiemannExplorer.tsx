@@ -91,10 +91,21 @@ async function fetchDots(url: string, onProgress: (msg: string) => void): Promis
 
 /** Resolve after the next paint: setTimeout(0) lets React commit, and the
  * second rAF fires only once the frame carrying that commit has painted. Use
- * before a long synchronous block so the last status update actually shows. */
+ * before a long synchronous block so the last status update actually shows.
+ * Hidden tabs never fire rAF — a timeout fallback keeps the load moving. */
 async function afterPaint(): Promise<void> {
   await new Promise((r) => setTimeout(r));
-  await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  await new Promise<void>((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (!done) {
+        done = true;
+        resolve();
+      }
+    };
+    requestAnimationFrame(() => requestAnimationFrame(finish));
+    setTimeout(finish, 250);
+  });
 }
 
 /** A draggable pane-width handle: drag resizes, double-click collapses (and
@@ -218,10 +229,9 @@ function HelpOverlay({
           </li>
           <li>
             The nesting follows the project&apos;s module structure, so the top level reads as a map of the whole
-            development: zoom in and the same picture keeps resolving. The explorer opens with the lighter{' '}
-            <strong>statement-level graph</strong> — every theorem and its wiring; the{' '}
-            <strong>Full proofs</strong> button in the header also loads each proof&apos;s interior steps
-            (93 MB of graph — a heavier build).
+            development: zoom in and the same picture keeps resolving, down to individual proof steps. The
+            explorer paints the statement-level graph first; the full proofs attach automatically moments later
+            (one brief pause).
           </li>
           <li>
             The <strong>Statements</strong> box reflects how the project is written: it holds the official forms
@@ -293,15 +303,10 @@ export function RiemannExplorer() {
   const edModRef = useRef<EditorModule | null>(null);
   const versionRef = useRef(0);
   const docTextRef = useRef<string | null>(null);
-  const loadingFullRef = useRef(false);
   const filesRef = useRef(new Map<string, string | null>()); // null = known miss
 
   const [status, setStatus] = useState('loading the editor…');
   const [ready, setReady] = useState(false);
-  /** Which document the canvas holds: the statement-level shell or the full
-   * proofs. The shell is the default — it builds 3-5× faster and renders
-   * identically while declarations stay collapsed. */
-  const [depth, setDepth] = useState<'shell' | 'full'>('shell');
   const [srcFile, setSrcFile] = useState<{ path: string; text: string } | null>(null);
   const [srcLine, setSrcLine] = useState<number | null>(null);
   const [helpOpen, setHelpOpen] = useState(() => localStorage.getItem('riemann-help-seen') !== '1');
@@ -442,9 +447,36 @@ export function RiemannExplorer() {
         view.editor.loadText(docTextRef.current, versionRef.current);
         view.fit();
         setReady(true);
-        setStatus(`ready — loaded in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+        setStatus(`ready in ${((performance.now() - t0) / 1000).toFixed(1)} s — fetching the full proofs…`);
+
+        // Two-stage load: the statement-level shell above paints fast; the
+        // full document (every proof's interior) downloads silently behind
+        // the now-interactive page and attaches as soon as it arrives — one
+        // announced pause, no user action.
+        const fullText = await fetchDots(FULL_URL, () => {});
+        if (disposed || viewRef.current !== view) return;
+        const t1 = performance.now();
+        setReady(false);
+        setStatus('attaching the full proofs — the page pauses for a while…');
+        await afterPaint();
+        if (disposed || viewRef.current !== view) return;
+        // Free the shell FIRST: emptying the editor and dropping our cached
+        // text releases the old model before the (much larger) full one is
+        // built — holding both at once has OOM-crashed the tab.
+        docTextRef.current = null;
+        view.editor.loadText('domain = lean;\n', versionRef.current);
+        await afterPaint(); // a beat for the GC between the two builds
+        if (disposed || viewRef.current !== view) return;
+        view.editor.loadText(fullText, versionRef.current);
+        view.fit();
+        docTextRef.current = fullText;
+        setReady(true);
+        setStatus(`full proofs attached in ${((performance.now() - t1) / 1000).toFixed(1)} s`);
       } catch (e) {
-        if (!disposed) setStatus(`failed: ${(e as Error).message}`);
+        if (!disposed) {
+          setStatus(`failed: ${(e as Error).message}`);
+          setReady(true); // whatever already built stays usable
+        }
       }
     })();
 
@@ -468,37 +500,6 @@ export function RiemannExplorer() {
     });
     return () => cancelAnimationFrame(id);
   }, [theme]);
-
-  /** Upgrade to the full document — every proof's interior. One heavy
-   * synchronous rebuild; canvas view state (expansion, positions) resets. */
-  const loadFull = useCallback(async () => {
-    const view = viewRef.current;
-    if (!view || loadingFullRef.current) return;
-    loadingFullRef.current = true;
-    setReady(false);
-    try {
-      const text = await fetchDots(FULL_URL, setStatus);
-      const t0 = performance.now();
-      setStatus('building the full graph — the page may freeze for a minute…');
-      await afterPaint();
-      // Free the shell FIRST: emptying the editor and dropping our cached
-      // text releases the old model before the (much larger) full one is
-      // built — holding both at once has OOM-crashed the tab.
-      docTextRef.current = null;
-      view.editor.loadText('domain = lean;\n', versionRef.current);
-      await afterPaint(); // a beat for the GC between the two builds
-      view.editor.loadText(text, versionRef.current);
-      view.fit();
-      docTextRef.current = text;
-      setDepth('full');
-      setStatus(`full proofs loaded in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
-    } catch (e) {
-      setStatus(`failed: ${(e as Error).message}`);
-    } finally {
-      loadingFullRef.current = false;
-      setReady(true);
-    }
-  }, []);
 
   // Scroll the source pane to the located line once the file is rendered.
   useEffect(() => {
@@ -540,16 +541,6 @@ export function RiemannExplorer() {
             </span>
           </nav>
           <div className="flex items-center gap-2">
-            {ready && depth === 'shell' && (
-              <button
-                type="button"
-                onClick={() => void loadFull()}
-                title="Also load every proof's interior steps (93 MB of DOTS — the heavy build pauses the page for a while)"
-                className="px-3 py-1.5 rounded-lg border border-[--color-border] text-sm text-[--color-text-secondary] hover:text-[--color-accent] hover:border-[--color-accent] transition-colors"
-              >
-                Full proofs
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setHelpOpen(true)}
@@ -655,7 +646,7 @@ export function RiemannExplorer() {
                 </span>
                 {/* spinner only — the status text carries the numbers */}
                 <span className="text-xs text-[--color-text-muted] max-w-sm">
-                  The statement-level graph loads first; proof interiors come on demand.
+                  The statement-level graph loads first; the full proofs attach right after.
                 </span>
               </div>
             </div>
