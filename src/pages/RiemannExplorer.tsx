@@ -47,9 +47,39 @@ async function fetchDots(onProgress: (msg: string, frac: number | null) => void)
   );
   const buf = new Uint8Array(await new Response(counted).arrayBuffer());
   if (buf[0] === 0x1f && buf[1] === 0x8b) {
-    onProgress('decompressing…', null);
+    // The gzip trailer's ISIZE field holds the uncompressed length (mod 2³²):
+    // stream the inflation and report against it. Progress is re-emitted only
+    // on whole-percent moves to keep renders sparse.
+    const expected =
+      buf.byteLength >= 8
+        ? new DataView(buf.buffer, buf.byteOffset + buf.byteLength - 4, 4).getUint32(0, true)
+        : 0;
+    onProgress('decompressing…', expected > 0 ? 0 : null);
     const plain = new Blob([buf as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'));
-    return await new Response(plain).text();
+    const reader = plain.getReader();
+    const chunks: Uint8Array[] = [];
+    let out = 0;
+    let lastPct = -1;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      out += value.byteLength;
+      const known = expected > 0 && out <= expected;
+      const pct = known ? Math.round((out / expected) * 100) : -1;
+      if (!known || pct !== lastPct) {
+        lastPct = pct;
+        const outOf = known ? ` / ${(expected / 1e6).toFixed(0)}` : '';
+        onProgress(`decompressing… ${(out / 1e6).toFixed(0)}${outOf} MB`, known ? out / expected : null);
+      }
+    }
+    const all = new Uint8Array(out);
+    let off = 0;
+    for (const c of chunks) {
+      all.set(c, off);
+      off += c.byteLength;
+    }
+    return new TextDecoder().decode(all);
   }
   return new TextDecoder().decode(buf);
 }
@@ -130,9 +160,9 @@ function Splitter({ pane, side }: { pane: ReturnType<typeof usePaneWidth>; side:
 
 /** The "how to read this" panel, auto-shown on the first visit. */
 /** The "how to read this" panel, auto-shown on the first visit. While the
- * graph is still loading it mirrors the live status at its foot — the heavy
- * build step deliberately waits for this panel to close, and that must be
- * visible right here, not only in the status bar behind it. */
+ * graph is still loading it mirrors the live status at its foot, so progress
+ * (and the build's brief page freeze) is visible right here, not only in the
+ * status bar behind it. */
 function HelpOverlay({
   onClose,
   status,
@@ -193,7 +223,7 @@ function HelpOverlay({
           </li>
           <li>
             The <strong>Statements</strong> box reflects how the project is written: it holds the official forms
-            of the claims — the <code className="text-xs">Prop</code> definitions the final theorems assert — so
+            of the claims (the <code className="text-xs">Prop</code> definitions the final theorems assert) so
             you can read exactly what is proven. Nothing inside it feeds the proof; it is there for display.
           </li>
         </ul>
@@ -271,24 +301,6 @@ export function RiemannExplorer() {
   const [srcFile, setSrcFile] = useState<{ path: string; text: string } | null>(null);
   const [srcLine, setSrcLine] = useState<number | null>(null);
   const [helpOpen, setHelpOpen] = useState(() => localStorage.getItem('riemann-help-seen') !== '1');
-  // The 93 MB parse is one synchronous call that freezes the page (no click
-  // lands, including the guide's close button). While the guide is open only
-  // the async download runs; the parse waits here for the close.
-  const helpOpenRef = useRef(helpOpen);
-  const helpClosedWaitersRef = useRef<(() => void)[]>([]);
-  useEffect(() => {
-    helpOpenRef.current = helpOpen;
-    if (!helpOpen) {
-      for (const wake of helpClosedWaitersRef.current.splice(0)) wake();
-    }
-  }, [helpOpen]);
-  const whenHelpClosed = useCallback(
-    () =>
-      helpOpenRef.current
-        ? new Promise<void>((resolve) => helpClosedWaitersRef.current.push(resolve))
-        : Promise.resolve(),
-    [],
-  );
 
   const explorerPane = usePaneWidth(240, 150, 480);
   const sourcePane = usePaneWidth(440, 240, 900);
@@ -416,14 +428,10 @@ export function RiemannExplorer() {
           });
         }
         if (disposed) return;
-        if (helpOpenRef.current) {
-          setStatus('downloaded — the graph builds once the guide is closed');
-          setProgress(1);
-          await whenHelpClosed();
-        }
-        if (disposed) return;
         const t0 = performance.now();
-        setStatus(`parsing ${(docTextRef.current.length / 1e6).toFixed(0)} MB of DOTS…`);
+        // One synchronous parse: the tab freezes until it returns, so say so —
+        // clicks made meanwhile (e.g. closing the guide) land right after.
+        setStatus(`building the graph from ${(docTextRef.current.length / 1e6).toFixed(0)} MB of DOTS — the page may freeze for ~20 s…`);
         setProgress(null);
         await new Promise((r) => setTimeout(r)); // let the status paint
         if (disposed) return;
@@ -441,7 +449,7 @@ export function RiemannExplorer() {
       viewRef.current?.dispose();
       viewRef.current = null;
     };
-  }, [theme, locate, showSource, followSelection, whenHelpClosed]);
+  }, [theme, locate, showSource, followSelection]);
 
   // Scroll the source pane to the located line once the file is rendered.
   useEffect(() => {
