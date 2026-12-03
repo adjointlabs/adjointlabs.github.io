@@ -221,3 +221,25 @@ body {
 .modal-button-primary:hover {
   background-color: var(--color-accent-hover) !important;
 }
+
+/* Riemann explorer loading bar: transform-based so the compositor keeps it
+   moving while the main thread is frozen by the big synchronous graph build.
+   The fill eases across ~90 s; if the build outlasts it, the full bar keeps
+   a shimmer sweeping to show life. */
+@keyframes rh-progress-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes rh-progress-shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(400%); }
+}
+
+/* Riemann explorer: the module tree's own header is 37 px; the Lean source
+   pane's header is h-10 (40 px). Match them so the two panel tops align. */
+.ge-explorer > div:first-child {
+  height: 40px;
+  box-sizing: border-box;
+  padding-top: 0;
+  padding-bottom: 0;
+}

@@ -614,7 +614,27 @@ export function RiemannExplorer() {
                 <span className="text-sm text-[--color-text-secondary]" role="status">
                   {status}
                 </span>
-                {/* spinner only — the status text carries the numbers */}
+                {/* Pacing bar: a compositor-driven fill over ~90 s (it keeps
+                    moving while the build freezes the main thread). Purely
+                    reassurance — the real signal is the status line. If the
+                    build outlasts it, the full bar keeps shimmering. */}
+                <div aria-hidden className="w-64 h-1.5 rounded-full bg-[--color-border] overflow-hidden relative">
+                  <div
+                    className="absolute inset-0 rounded-full bg-[--color-accent]"
+                    style={{
+                      transformOrigin: 'left',
+                      animation: 'rh-progress-fill 90s cubic-bezier(0.25, 0.65, 0.6, 1) forwards',
+                    }}
+                  />
+                  <div
+                    className="absolute inset-y-0 w-1/4"
+                    style={{
+                      background:
+                        'linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent)',
+                      animation: 'rh-progress-shimmer 1.8s linear infinite',
+                    }}
+                  />
+                </div>
                 <span className="text-xs text-[--color-text-muted] max-w-sm">
                   The first load may take a minute.
                 </span>
