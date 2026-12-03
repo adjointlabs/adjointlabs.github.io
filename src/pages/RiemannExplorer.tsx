@@ -370,9 +370,9 @@ export function RiemannExplorer() {
     if (loc) void showSource(loc.segs, loc.line);
   }, [locate, showSource]);
 
-  // Build the view (and rebuild on theme change — the canvas theme is fixed at
-  // construction). The downloaded DOTS text is cached, so only the parse and
-  // layout re-run.
+  // Build the view ONCE. A theme change must NOT rebuild: re-parsing 93 MB
+  // holds two full graph models at once — enough to crash the tab. The
+  // renderer's theme is swapped live in the effect below instead.
   useEffect(() => {
     const canvasEl = canvasRef.current;
     const explorerEl = explorerRef.current;
@@ -449,7 +449,21 @@ export function RiemannExplorer() {
       viewRef.current?.dispose();
       viewRef.current = null;
     };
-  }, [theme, locate, showSource, followSelection]);
+  }, [locate, showSource, followSelection]);
+
+  // Live theme switch: swap the renderer's theme and redraw — never rebuild.
+  // Deferred a frame: the ThemeProvider toggles the `dark` class in its own
+  // effect, which runs after this one, and buildDiagramTheme reads the CSS
+  // variables that class selects.
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      view.renderer.theme = buildDiagramTheme();
+      view.renderer.scheduleDraw();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [theme]);
 
   // Scroll the source pane to the located line once the file is rendered.
   useEffect(() => {
@@ -596,8 +610,7 @@ export function RiemannExplorer() {
                 </span>
                 {progress !== null && <ProgressBar frac={progress} className="w-64" />}
                 <span className="text-xs text-[--color-text-muted] max-w-sm">
-                  The whole proof graph ships precomputed (~13 MB compressed, 93 MB of DOTS) — the first
-                  load takes a little while.
+                  The first load may take a few seconds.
                 </span>
               </div>
             </div>
