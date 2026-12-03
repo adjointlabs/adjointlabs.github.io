@@ -163,6 +163,11 @@ function HelpOverlay({ onClose }: { onClose: () => void }) {
             The nesting follows the project&apos;s module structure, so the top level reads as a map of the whole
             development: zoom in and the same picture keeps resolving, down to individual proof steps.
           </li>
+          <li>
+            One exception: the <strong>Statements</strong> box only displays the official forms of the claims —
+            the <code className="text-xs">Prop</code> definitions the final theorems assert, so you can read
+            exactly what is proven. Nothing inside it feeds the proof.
+          </li>
         </ul>
 
         <h3 className="mt-4 font-semibold text-[--color-text-primary]">Getting around</h3>
