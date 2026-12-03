@@ -20,12 +20,17 @@ type Id = import('@adjointlabs/graph-editor').SelectedElement['id'];
 const RH_REPO = 'leanprover-community/riemann-hypothesis';
 const RH_COMMIT = '44ae7b953aef6070f0a4207a2b0cec67a85e80b3';
 const SRC_BASE = `https://raw.githubusercontent.com/${RH_REPO}/${RH_COMMIT}/src/`;
-const DOTS_URL = '/riemann/riemann-hypothesis.dots.gz';
+/** The statement-level shell: every module, theorem, lemma and definition
+ * with its full wiring, but proof interiors stripped — identical to the full
+ * document while boxes stay collapsed, at a fraction of the build time. */
+const SHELL_URL = '/riemann/riemann-top.dots.gz';
+/** The complete document, proof interiors included (~93 MB of DOTS). */
+const FULL_URL = '/riemann/riemann-hypothesis.dots.gz';
 
-/** Download the precompiled proof graph, reporting progress; tolerates the
+/** Download a precompiled proof graph, reporting progress; tolerates the
  * server transparently decompressing (gzip magic sniff). */
-async function fetchDots(onProgress: (msg: string) => void): Promise<string> {
-  const res = await fetch(DOTS_URL);
+async function fetchDots(url: string, onProgress: (msg: string) => void): Promise<string> {
+  const res = await fetch(url);
   if (!res.ok || !res.body) throw new Error(`could not fetch the proof graph (${res.status})`);
   const total = Number(res.headers.get('content-length')) || 0;
   let got = 0;
@@ -213,7 +218,10 @@ function HelpOverlay({
           </li>
           <li>
             The nesting follows the project&apos;s module structure, so the top level reads as a map of the whole
-            development: zoom in and the same picture keeps resolving, down to individual proof steps.
+            development: zoom in and the same picture keeps resolving. The explorer opens with the lighter{' '}
+            <strong>statement-level graph</strong> — every theorem and its wiring; the{' '}
+            <strong>Full proofs</strong> button in the header also loads each proof&apos;s interior steps
+            (93 MB of graph — a heavier build).
           </li>
           <li>
             The <strong>Statements</strong> box reflects how the project is written: it holds the official forms
@@ -285,10 +293,15 @@ export function RiemannExplorer() {
   const edModRef = useRef<EditorModule | null>(null);
   const versionRef = useRef(0);
   const docTextRef = useRef<string | null>(null);
+  const loadingFullRef = useRef(false);
   const filesRef = useRef(new Map<string, string | null>()); // null = known miss
 
   const [status, setStatus] = useState('loading the editor…');
   const [ready, setReady] = useState(false);
+  /** Which document the canvas holds: the statement-level shell or the full
+   * proofs. The shell is the default — it builds 3-5× faster and renders
+   * identically while declarations stay collapsed. */
+  const [depth, setDepth] = useState<'shell' | 'full'>('shell');
   const [srcFile, setSrcFile] = useState<{ path: string; text: string } | null>(null);
   const [srcLine, setSrcLine] = useState<number | null>(null);
   const [helpOpen, setHelpOpen] = useState(() => localStorage.getItem('riemann-help-seen') !== '1');
@@ -412,7 +425,7 @@ export function RiemannExplorer() {
         viewRef.current = view;
 
         if (docTextRef.current === null) {
-          docTextRef.current = await fetchDots((m) => {
+          docTextRef.current = await fetchDots(SHELL_URL, (m) => {
             if (!disposed) setStatus(m);
           });
         }
@@ -456,6 +469,37 @@ export function RiemannExplorer() {
     return () => cancelAnimationFrame(id);
   }, [theme]);
 
+  /** Upgrade to the full document — every proof's interior. One heavy
+   * synchronous rebuild; canvas view state (expansion, positions) resets. */
+  const loadFull = useCallback(async () => {
+    const view = viewRef.current;
+    if (!view || loadingFullRef.current) return;
+    loadingFullRef.current = true;
+    setReady(false);
+    try {
+      const text = await fetchDots(FULL_URL, setStatus);
+      const t0 = performance.now();
+      setStatus('building the full graph — the page may freeze for a minute…');
+      await afterPaint();
+      // Free the shell FIRST: emptying the editor and dropping our cached
+      // text releases the old model before the (much larger) full one is
+      // built — holding both at once has OOM-crashed the tab.
+      docTextRef.current = null;
+      view.editor.loadText('domain = lean;\n', versionRef.current);
+      await afterPaint(); // a beat for the GC between the two builds
+      view.editor.loadText(text, versionRef.current);
+      view.fit();
+      docTextRef.current = text;
+      setDepth('full');
+      setStatus(`full proofs loaded in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    } catch (e) {
+      setStatus(`failed: ${(e as Error).message}`);
+    } finally {
+      loadingFullRef.current = false;
+      setReady(true);
+    }
+  }, []);
+
   // Scroll the source pane to the located line once the file is rendered.
   useEffect(() => {
     const scroller = srcScrollRef.current;
@@ -496,6 +540,16 @@ export function RiemannExplorer() {
             </span>
           </nav>
           <div className="flex items-center gap-2">
+            {ready && depth === 'shell' && (
+              <button
+                type="button"
+                onClick={() => void loadFull()}
+                title="Also load every proof's interior steps (93 MB of DOTS — the heavy build pauses the page for a while)"
+                className="px-3 py-1.5 rounded-lg border border-[--color-border] text-sm text-[--color-text-secondary] hover:text-[--color-accent] hover:border-[--color-accent] transition-colors"
+              >
+                Full proofs
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setHelpOpen(true)}
@@ -601,7 +655,7 @@ export function RiemannExplorer() {
                 </span>
                 {/* spinner only — the status text carries the numbers */}
                 <span className="text-xs text-[--color-text-muted] max-w-sm">
-                  The first load may take a minute.
+                  The statement-level graph loads first; proof interiors come on demand.
                 </span>
               </div>
             </div>
