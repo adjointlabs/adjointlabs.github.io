@@ -34,7 +34,11 @@ async function fetchDots(onProgress: (msg: string) => void): Promise<string> {
       transform(chunk, ctrl) {
         got += chunk.byteLength;
         const mb = (got / 1e6).toFixed(1);
-        onProgress(`downloading the proof graph… ${mb}${total ? ` / ${(total / 1e6).toFixed(1)}` : ''} MB`);
+        // When the server transparently inflates the gzip, counted bytes are
+        // decompressed and overshoot the compressed content-length: drop the
+        // then-meaningless denominator.
+        const outOf = total && got <= total ? ` / ${(total / 1e6).toFixed(1)}` : '';
+        onProgress(`downloading the proof graph… ${mb}${outOf} MB`);
         ctrl.enqueue(chunk);
       },
     }),
@@ -148,7 +152,7 @@ function HelpOverlay({ onClose }: { onClose: () => void }) {
         <h3 className="mt-4 font-semibold text-[--color-text-primary]">What you are looking at</h3>
         <ul className="mt-2 list-disc pl-5 space-y-1">
           <li>
-            <strong>Boxes</strong> are fact-binding statements — theorems, lemmas, definitions, and inside them the
+            <strong>Boxes</strong> are fact-binding statements: theorems, lemmas, definitions, and inside them the
             steps of their proofs. A collapsed box titles with its Lean name and shows the statement as a subtitle.
           </li>
           <li>
@@ -157,7 +161,7 @@ function HelpOverlay({ onClose }: { onClose: () => void }) {
           </li>
           <li>
             The nesting follows the project&apos;s module structure, so the top level reads as a map of the whole
-            development — zoom in and the same picture keeps resolving, down to individual proof steps.
+            development: zoom in and the same picture keeps resolving, down to individual proof steps.
           </li>
         </ul>
 
@@ -194,8 +198,8 @@ function HelpOverlay({ onClose }: { onClose: () => void }) {
           >
             repository
           </a>{' '}
-          for license and attribution). The graph was derived with{' '}
-          <code className="text-[11px]">sidecar-lean</code> and is served precomputed — nothing is re-elaborated in
+          for license and attribution). The graph was derived using Adjoint Labs'{' '}
+          <code className="text-[11px]">sidecar</code> and is served precomputed. Nothing is re-elaborated in
           your browser.
         </p>
       </div>
@@ -216,6 +220,7 @@ export function RiemannExplorer() {
   const filesRef = useRef(new Map<string, string | null>()); // null = known miss
 
   const [status, setStatus] = useState('loading the editor…');
+  const [ready, setReady] = useState(false);
   const [srcFile, setSrcFile] = useState<{ path: string; text: string } | null>(null);
   const [srcLine, setSrcLine] = useState<number | null>(null);
   const [helpOpen, setHelpOpen] = useState(() => localStorage.getItem('riemann-help-seen') !== '1');
@@ -297,6 +302,7 @@ export function RiemannExplorer() {
     if (!canvasEl || !explorerEl) return;
 
     let disposed = false;
+    setReady(false);
     (async () => {
       try {
         const [edMod, leanDomMod, elkMod] = await Promise.all([
@@ -349,6 +355,7 @@ export function RiemannExplorer() {
         if (disposed) return;
         view.editor.loadText(docTextRef.current, versionRef.current);
         view.fit();
+        setReady(true);
         setStatus(`ready — loaded in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
       } catch (e) {
         if (!disposed) setStatus(`failed: ${(e as Error).message}`);
@@ -494,6 +501,24 @@ export function RiemannExplorer() {
         {/* Proof graph canvas */}
         <div className="flex-1 min-w-0 relative">
           <div ref={canvasRef} className="absolute inset-0" />
+          {!ready && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-[--color-background]">
+              <div className="flex flex-col items-center gap-4 px-6 text-center">
+                <div
+                  aria-hidden
+                  className="w-9 h-9 rounded-full border-2 border-[--color-border] animate-spin"
+                  style={{ borderTopColor: 'var(--color-accent)' }}
+                />
+                <span className="text-sm text-[--color-text-secondary]" role="status">
+                  {status}
+                </span>
+                <span className="text-xs text-[--color-text-muted] max-w-sm">
+                  The whole proof graph ships precomputed (~13 MB compressed, 93 MB of DOTS) — the first
+                  load takes a little while.
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
         {helpOpen && <HelpOverlay onClose={closeHelp} />}
