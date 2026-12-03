@@ -606,11 +606,6 @@ export function RiemannExplorer() {
           {!ready && (
             <div className="absolute inset-0 z-20 flex items-center justify-center bg-[--color-background]">
               <div className="flex flex-col items-center gap-4 px-6 text-center">
-                <div
-                  aria-hidden
-                  className="w-9 h-9 rounded-full border-2 border-[--color-border] animate-spin"
-                  style={{ borderTopColor: 'var(--color-accent)' }}
-                />
                 <span className="text-sm text-[--color-text-secondary]" role="status">
                   {status}
                 </span>
@@ -636,7 +631,7 @@ export function RiemannExplorer() {
                   />
                 </div>
                 <span className="text-xs text-[--color-text-muted] max-w-sm">
-                  The first load may take a minute.
+                  Loading the proof graph derived from 480,000 lines of Lean.
                 </span>
               </div>
             </div>
