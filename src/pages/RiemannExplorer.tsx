@@ -442,7 +442,7 @@ export function RiemannExplorer() {
         const t0 = performance.now();
         // One synchronous parse: the tab freezes until it returns, so say so —
         // clicks made meanwhile (e.g. closing the guide) land right after.
-        setStatus(`building the graph from ${(docTextRef.current.length / 1e6).toFixed(0)} MB of DOTS — the page may freeze for ~20 s…`);
+        setStatus(`building the graph…`);
         setProgress(null);
         // Yield across a real paint: a bare setTimeout(0) can fire BEFORE the
         // browser paints (Firefox did — the stale 'decompressing… 93 / 93 MB'
@@ -624,7 +624,7 @@ export function RiemannExplorer() {
                 </span>
                 {progress !== null && <ProgressBar frac={progress} className="w-64" />}
                 <span className="text-xs text-[--color-text-muted] max-w-sm">
-                  The first load may take a few seconds.
+                  The first load may take a minute.
                 </span>
               </div>
             </div>
