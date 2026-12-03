@@ -20,11 +20,7 @@ type Id = import('@adjointlabs/graph-editor').SelectedElement['id'];
 const RH_REPO = 'leanprover-community/riemann-hypothesis';
 const RH_COMMIT = '44ae7b953aef6070f0a4207a2b0cec67a85e80b3';
 const SRC_BASE = `https://raw.githubusercontent.com/${RH_REPO}/${RH_COMMIT}/src/`;
-/** The statement-level shell: every module, theorem, lemma and definition
- * with its full wiring, but proof interiors stripped — identical to the full
- * document while boxes stay collapsed, at a fraction of the build time. */
-const SHELL_URL = '/riemann/riemann-top.dots.gz';
-/** The complete document, proof interiors included (~93 MB of DOTS). */
+/** The complete proof graph, proof interiors included (~93 MB of DOTS). */
 const FULL_URL = '/riemann/riemann-hypothesis.dots.gz';
 
 /** Download a precompiled proof graph, reporting progress; tolerates the
@@ -229,9 +225,7 @@ function HelpOverlay({
           </li>
           <li>
             The nesting follows the project&apos;s module structure, so the top level reads as a map of the whole
-            development: zoom in and the same picture keeps resolving, down to individual proof steps. The
-            explorer paints the statement-level graph first; the full proofs attach automatically moments later
-            (one brief pause).
+            development: zoom in and the same picture keeps resolving, down to individual proof steps.
           </li>
           <li>
             The <strong>Statements</strong> box reflects how the project is written: it holds the official forms
@@ -430,7 +424,7 @@ export function RiemannExplorer() {
         viewRef.current = view;
 
         if (docTextRef.current === null) {
-          docTextRef.current = await fetchDots(SHELL_URL, (m) => {
+          docTextRef.current = await fetchDots(FULL_URL, (m) => {
             if (!disposed) setStatus(m);
           });
         }
@@ -447,31 +441,7 @@ export function RiemannExplorer() {
         view.editor.loadText(docTextRef.current, versionRef.current);
         view.fit();
         setReady(true);
-        setStatus(`ready in ${((performance.now() - t0) / 1000).toFixed(1)} s — fetching the full proofs…`);
-
-        // Two-stage load: the statement-level shell above paints fast; the
-        // full document (every proof's interior) downloads silently behind
-        // the now-interactive page and attaches as soon as it arrives — one
-        // announced pause, no user action.
-        const fullText = await fetchDots(FULL_URL, () => {});
-        if (disposed || viewRef.current !== view) return;
-        const t1 = performance.now();
-        setReady(false);
-        setStatus('attaching the full proofs — the page pauses for a while…');
-        await afterPaint();
-        if (disposed || viewRef.current !== view) return;
-        // Free the shell FIRST: emptying the editor and dropping our cached
-        // text releases the old model before the (much larger) full one is
-        // built — holding both at once has OOM-crashed the tab.
-        docTextRef.current = null;
-        view.editor.loadText('domain = lean;\n', versionRef.current);
-        await afterPaint(); // a beat for the GC between the two builds
-        if (disposed || viewRef.current !== view) return;
-        view.editor.loadText(fullText, versionRef.current);
-        view.fit();
-        docTextRef.current = fullText;
-        setReady(true);
-        setStatus(`full proofs attached in ${((performance.now() - t1) / 1000).toFixed(1)} s`);
+        setStatus(`ready — loaded in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
       } catch (e) {
         if (!disposed) {
           setStatus(`failed: ${(e as Error).message}`);
@@ -646,7 +616,7 @@ export function RiemannExplorer() {
                 </span>
                 {/* spinner only — the status text carries the numbers */}
                 <span className="text-xs text-[--color-text-muted] max-w-sm">
-                  The statement-level graph loads first; the full proofs attach right after.
+                  The first load may take a minute.
                 </span>
               </div>
             </div>
