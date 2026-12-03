@@ -79,9 +79,20 @@ async function fetchDots(onProgress: (msg: string, frac: number | null) => void)
       all.set(c, off);
       off += c.byteLength;
     }
+    // Decoding 93 MB blocks for a moment too — show it, past a real paint.
+    onProgress('decoding…', 1);
+    await afterPaint();
     return new TextDecoder().decode(all);
   }
   return new TextDecoder().decode(buf);
+}
+
+/** Resolve after the next paint: setTimeout(0) lets React commit, and the
+ * second rAF fires only once the frame carrying that commit has painted. Use
+ * before a long synchronous block so the last status update actually shows. */
+async function afterPaint(): Promise<void> {
+  await new Promise((r) => setTimeout(r));
+  await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 }
 
 /** Thin determinate progress bar (frac in [0, 1]). */
@@ -433,7 +444,10 @@ export function RiemannExplorer() {
         // clicks made meanwhile (e.g. closing the guide) land right after.
         setStatus(`building the graph from ${(docTextRef.current.length / 1e6).toFixed(0)} MB of DOTS — the page may freeze for ~20 s…`);
         setProgress(null);
-        await new Promise((r) => setTimeout(r)); // let the status paint
+        // Yield across a real paint: a bare setTimeout(0) can fire BEFORE the
+        // browser paints (Firefox did — the stale 'decompressing… 93 / 93 MB'
+        // stayed on screen through the whole freeze).
+        await afterPaint();
         if (disposed) return;
         view.editor.loadText(docTextRef.current, versionRef.current);
         view.fit();
