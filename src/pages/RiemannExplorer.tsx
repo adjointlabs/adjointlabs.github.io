@@ -293,6 +293,101 @@ function HelpOverlay({
   );
 }
 
+/** A module from the pregenerated tree (`modules.json`): name + children. */
+interface ModuleNode {
+  n: string;
+  c?: ModuleNode[];
+}
+
+/** The file browser the user gets BEFORE the graph exists: the same module
+ * tree the editor's explorer will show, served as a 21 kB JSON and rendered
+ * immediately. Browsable and filterable during the heavy build; clicking an
+ * entry opens its Lean source (the source pane never needed the graph). The
+ * live explorer replaces it the moment the editor is ready. */
+function ModuleTreePlaceholder({ onOpen }: { onOpen: (segs: string[]) => void }) {
+  const [tree, setTree] = useState<ModuleNode[] | null>(null);
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const [filter, setFilter] = useState('');
+
+  useEffect(() => {
+    let dead = false;
+    void fetch('/riemann/modules.json')
+      .then((r) => (r.ok ? (r.json() as Promise<ModuleNode[]>) : null))
+      .then((t) => {
+        if (!dead && t) setTree(t);
+      })
+      .catch(() => {});
+    return () => {
+      dead = true;
+    };
+  }, []);
+
+  const rows: { segs: string[]; mod: ModuleNode; depth: number }[] = [];
+  const collect = (mods: ModuleNode[], segs: string[], depth: number) => {
+    for (const m of mods) {
+      const path = [...segs, m.n];
+      if (filter) {
+        if (path.join('/').toLowerCase().includes(filter.toLowerCase())) {
+          rows.push({ segs: path, mod: m, depth: 0 });
+        }
+        if (m.c) collect(m.c, path, 0);
+      } else {
+        rows.push({ segs: path, mod: m, depth });
+        if (m.c && open.has(path.join('/'))) collect(m.c, path, depth + 1);
+      }
+    }
+  };
+  if (tree) collect(tree, [], 0);
+
+  return (
+    <div className="absolute inset-0 z-10 flex flex-col bg-[--color-surface]">
+      <div className="h-10 flex-shrink-0 px-3 flex items-center border-b border-[--color-border]">
+        <span className="font-semibold text-[--color-text-primary]">Modules</span>
+      </div>
+      <div className="p-2 flex-shrink-0">
+        <input
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder="Filter…"
+          aria-label="Filter modules"
+          className="w-full px-2 py-1 text-sm rounded border border-[--color-border] bg-[--color-background] text-[--color-text-primary] placeholder:text-[--color-text-muted] focus:outline-none focus:border-[--color-accent]"
+        />
+      </div>
+      <div className="flex-1 overflow-y-auto overflow-x-hidden playground-scrollbar text-sm">
+        {rows.map(({ segs, mod, depth }) => {
+          const key = segs.join('/');
+          return (
+            <div
+              key={key}
+              role="button"
+              tabIndex={0}
+              className="flex items-center gap-1 pr-2 cursor-pointer text-[--color-text-secondary] hover:text-[--color-accent]"
+              style={{ paddingLeft: 8 + depth * 14, height: 26 }}
+              onClick={() => {
+                if (mod.c) {
+                  setOpen((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(key)) next.delete(key);
+                    else next.add(key);
+                    return next;
+                  });
+                }
+                onOpen(segs);
+              }}
+            >
+              <span className="w-3 flex-shrink-0 text-[--color-text-muted]">
+                {mod.c ? (open.has(key) && !filter ? '▾' : '▸') : '·'}
+              </span>
+              <span className="truncate">{mod.n}</span>
+            </div>
+          );
+        })}
+        {tree === null && <div className="p-3 text-xs text-[--color-text-muted]">loading the module tree…</div>}
+      </div>
+    </div>
+  );
+}
+
 export function RiemannExplorer() {
   const { theme } = useTheme();
   const explorerRef = useRef<HTMLDivElement>(null);
@@ -628,12 +723,15 @@ export function RiemannExplorer() {
 
       {/* Main content: file browser | Lean source | proof graph */}
       <div className="flex-1 flex min-h-0 relative">
-        {/* Module explorer (the editor mounts its tree here) */}
+        {/* Module explorer: the editor mounts its tree in the inner container;
+            a static placeholder tree covers it until the graph is ready. */}
         <div
-          ref={explorerRef}
-          className="flex-shrink-0 min-w-0 overflow-hidden border-r border-[--color-border] bg-[--color-surface]"
+          className="flex-shrink-0 min-w-0 overflow-hidden border-r border-[--color-border] bg-[--color-surface] relative"
           style={{ width: explorerPane.width, display: explorerPane.width === 0 ? 'none' : undefined }}
-        />
+        >
+          <div ref={explorerRef} className="absolute inset-0" />
+          {!ready && <ModuleTreePlaceholder onOpen={(segs) => void showSource(segs, null)} />}
+        </div>
         <Splitter pane={explorerPane} side="file browser" />
 
         {/* Lean source (read-only) */}
