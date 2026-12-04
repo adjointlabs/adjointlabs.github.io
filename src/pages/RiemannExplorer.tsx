@@ -258,7 +258,7 @@ function HelpOverlay({
         </p>
 
         <p className="mt-3">
-          And the graph is <strong>exact</strong>: a mechanical translation of the Lean sources — the syntax
+          And the graph is <strong>exact</strong>: a mechanical translation of the Lean sources, the syntax
           tree plus the elaborator&apos;s own records of what each proof uses. No AI is involved in deriving it,
           nothing is summarized or approximated, and every box links back to the line it came from.
         </p>
