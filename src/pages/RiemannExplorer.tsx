@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useTheme } from '../context/ThemeContext';
-import { buildDiagramTheme } from '../components/diagramTheme';
+import { buildDiagramTheme, buildExportTheme } from '../components/diagramTheme';
 import { highlightLeanCode } from '../components/LeanHighlighter';
 
 // The Riemann Hypothesis explorer: the precomputed proof graph of the Lean 4
@@ -405,6 +405,7 @@ export function RiemannExplorer() {
   const [srcFile, setSrcFile] = useState<{ path: string; text: string } | null>(null);
   const [srcLine, setSrcLine] = useState<number | null>(null);
   const [helpOpen, setHelpOpen] = useState(() => localStorage.getItem('riemann-help-seen') !== '1');
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
   const explorerPane = usePaneWidth(240, 150, 480);
   const sourcePane = usePaneWidth(440, 240, 900);
@@ -412,6 +413,33 @@ export function RiemannExplorer() {
   const closeHelp = useCallback(() => {
     localStorage.setItem('riemann-help-seen', '1');
     setHelpOpen(false);
+  }, []);
+
+  /** Trigger a browser download of a generated file. */
+  const download = (name: string, blob: Blob) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  // Exports render the diagram as currently expanded, in the always-light
+  // export palette on a transparent page (like the playgrounds).
+  const handleExportSvg = useCallback(() => {
+    const svg = viewRef.current?.exportSvg({ theme: buildExportTheme(), background: false });
+    if (svg) download('riemann-proof-graph.svg', new Blob([svg], { type: 'image/svg+xml' }));
+  }, []);
+  const handleExportPng = useCallback(async () => {
+    const blob = await viewRef.current?.exportPng({ theme: buildExportTheme(), background: false, scale: 2 });
+    if (blob) download('riemann-proof-graph.png', blob);
+  }, []);
+  const handleExportTikz = useCallback(() => {
+    const tikz = viewRef.current?.exportTikz({ theme: buildExportTheme(), background: false });
+    if (tikz) download('riemann-proof-graph.tex', new Blob([tikz], { type: 'application/x-tex' }));
   }, []);
 
   /** A box's name chain from the root plus its `line` attribute. The chain IS
@@ -612,6 +640,67 @@ export function RiemannExplorer() {
             </span>
           </nav>
           <div className="flex items-center gap-2">
+            {ready && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setExportMenuOpen((o) => !o)}
+                  title="Export diagram (as currently expanded)"
+                  aria-label="Export diagram"
+                  aria-haspopup="menu"
+                  aria-expanded={exportMenuOpen}
+                  className={`p-2 rounded-lg flex items-center gap-0.5 transition-colors ${exportMenuOpen ? 'text-[--color-accent] bg-[--color-background]' : 'text-[--color-text-secondary] hover:text-[--color-accent] hover:bg-[--color-background]'}`}
+                >
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v12" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M8 11l4 4 4-4" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" />
+                  </svg>
+                  <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" />
+                  </svg>
+                </button>
+                {exportMenuOpen && (
+                  <>
+                    {/* Backdrop closes the menu on outside click */}
+                    <div className="fixed inset-0 z-10" onClick={() => setExportMenuOpen(false)} />
+                    <div
+                      role="menu"
+                      className="absolute right-0 top-full mt-1 z-20 min-w-[168px] py-1 rounded-md border border-[--color-border] bg-[--color-surface] shadow-lg text-sm"
+                    >
+                      <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-[--color-text-muted]">Download as</div>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => { setExportMenuOpen(false); handleExportSvg(); }}
+                        className="block w-full text-left px-3 py-1.5 text-[--color-text-secondary] hover:bg-[--color-background] hover:text-[--color-accent] transition-colors"
+                      >
+                        <span className="font-medium">SVG</span>
+                        <span className="text-[--color-text-muted]"> · vector</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => { setExportMenuOpen(false); void handleExportPng(); }}
+                        className="block w-full text-left px-3 py-1.5 text-[--color-text-secondary] hover:bg-[--color-background] hover:text-[--color-accent] transition-colors"
+                      >
+                        <span className="font-medium">PNG</span>
+                        <span className="text-[--color-text-muted]"> · image (2×)</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => { setExportMenuOpen(false); handleExportTikz(); }}
+                        className="block w-full text-left px-3 py-1.5 text-[--color-text-secondary] hover:bg-[--color-background] hover:text-[--color-accent] transition-colors"
+                      >
+                        <span className="font-medium">TikZ</span>
+                        <span className="text-[--color-text-muted]"> · LaTeX</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
             <button
               type="button"
               onClick={() => setHelpOpen(true)}
