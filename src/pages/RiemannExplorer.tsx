@@ -257,6 +257,12 @@ function HelpOverlay({
           the same machinery runs two-way on your own Lean.
         </p>
 
+        <p className="mt-3">
+          And the graph is <strong>exact</strong>: a mechanical translation of the Lean sources — the syntax
+          tree plus the elaborator&apos;s own records of what each proof uses. No AI is involved in deriving it,
+          nothing is summarized or approximated, and every box links back to the line it came from.
+        </p>
+
         <p className="mt-3 text-xs text-[--color-text-muted]">
           Proof sources © the riemann-hypothesis contributors (see the{' '}
           <a
